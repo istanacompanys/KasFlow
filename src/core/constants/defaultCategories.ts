@@ -1,0 +1,147 @@
+import type { Category } from '../types/category';
+
+export const DEFAULT_CATEGORIES: Category[] = [
+  // Personal - Income
+  {
+    id: 'cat_per_gaji',
+    name: 'Gaji & Bonus',
+    scope: 'personal',
+    type: 'income',
+    icon: 'Banknote',
+    color: '#047857',
+  },
+  {
+    id: 'cat_per_freelance',
+    name: 'Freelance / Sampingan',
+    scope: 'personal',
+    type: 'income',
+    icon: 'Briefcase',
+    color: '#2563EB',
+  },
+  {
+    id: 'cat_per_hadiah',
+    name: 'Hadiah & Lainnya',
+    scope: 'personal',
+    type: 'income',
+    icon: 'Gift',
+    color: '#7C3AED',
+  },
+
+  // Personal - Expense
+  {
+    id: 'cat_per_makan',
+    name: 'Makan & Minum',
+    scope: 'personal',
+    type: 'expense',
+    icon: 'Utensils',
+    color: '#EA580C',
+  },
+  {
+    id: 'cat_per_transport',
+    name: 'Transportasi',
+    scope: 'personal',
+    type: 'expense',
+    icon: 'Car',
+    color: '#2563EB',
+  },
+  {
+    id: 'cat_per_belanja',
+    name: 'Belanja Harian',
+    scope: 'personal',
+    type: 'expense',
+    icon: 'ShoppingBag',
+    color: '#DB2777',
+  },
+  {
+    id: 'cat_per_tagihan',
+    name: 'Tagihan & Utilitas',
+    scope: 'personal',
+    type: 'expense',
+    icon: 'Receipt',
+    color: '#B45309',
+  },
+  {
+    id: 'cat_per_kesehatan',
+    name: 'Kesehatan',
+    scope: 'personal',
+    type: 'expense',
+    icon: 'HeartPulse',
+    color: '#DC2626',
+  },
+  {
+    id: 'cat_per_hiburan',
+    name: 'Hiburan & Langganan',
+    scope: 'personal',
+    type: 'expense',
+    icon: 'Tv',
+    color: '#7C3AED',
+  },
+
+  // Business - Income
+  {
+    id: 'cat_bus_penjualan',
+    name: 'Omzet Penjualan',
+    scope: 'business',
+    type: 'income',
+    icon: 'Store',
+    color: '#047857',
+  },
+  {
+    id: 'cat_bus_jasa',
+    name: 'Pendapatan Jasa',
+    scope: 'business',
+    type: 'income',
+    icon: 'Wrench',
+    color: '#2563EB',
+  },
+  {
+    id: 'cat_bus_lain',
+    name: 'Pemasukan Usaha Lain',
+    scope: 'business',
+    type: 'income',
+    icon: 'TrendingUp',
+    color: '#0891B2',
+  },
+
+  // Business - Expense
+  {
+    id: 'cat_bus_stok',
+    name: 'Pembelian Stok / Bahan',
+    scope: 'business',
+    type: 'expense',
+    icon: 'Package',
+    color: '#B45309',
+  },
+  {
+    id: 'cat_bus_operasional',
+    name: 'Biaya Operasional',
+    scope: 'business',
+    type: 'expense',
+    icon: 'Zap',
+    color: '#2563EB',
+  },
+  {
+    id: 'cat_bus_gaji',
+    name: 'Gaji Karyawan',
+    scope: 'business',
+    type: 'expense',
+    icon: 'Users',
+    color: '#475569',
+  },
+  {
+    id: 'cat_bus_iklan',
+    name: 'Promosi & Marketing',
+    scope: 'business',
+    type: 'expense',
+    icon: 'Megaphone',
+    color: '#DB2777',
+  },
+  {
+    id: 'cat_bus_sewa',
+    name: 'Sewa & Pemeliharaan',
+    scope: 'business',
+    type: 'expense',
+    icon: 'Building2',
+    color: '#EA580C',
+  },
+];
