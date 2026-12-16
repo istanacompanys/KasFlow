@@ -48,4 +48,24 @@ export function WalletCard({ wallet, onClick }: WalletCardProps) {
         <div className="min-w-0">
           <p className="truncate text-sm font-bold text-kasflow-navy">{wallet.name}</p>
           <div className="mt-1 flex items-center gap-1.5">
-            <Badge variant={wallet.scope === 'business
+            <Badge variant={wallet.scope === 'business' ? 'warning' : 'accent'}>
+              {wallet.scope === 'business' ? 'Usaha' : 'Pribadi'}
+            </Badge>
+            <span className="text-xs text-kasflow-muted">{TYPE_LABELS[wallet.type]}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="shrink-0 text-right">
+        <p
+          className={`text-sm font-bold tabular-nums ${
+            isCreditCard ? 'text-kasflow-danger' : 'text-kasflow-navy'
+          }`}
+        >
+          {formatRupiah(wallet.balance)}
+        </p>
+        {isCreditCard && <p className="text-[11px] text-kasflow-muted">Tagihan berjalan</p>}
+      </div>
+    </button>
+  );
+}
