@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, createElement, useContext, useState, type ReactNode } from 'react';
 import type { ScopeFilter } from '@/core/types/common';
 
 interface ScopeContextValue {
@@ -11,10 +11,10 @@ const ScopeContext = createContext<ScopeContextValue | null>(null);
 export function ScopeProvider({ children }: { children: ReactNode }) {
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('all');
 
-  return (
-    <ScopeContext.Provider value={{ scopeFilter, setScopeFilter }}>
-      {children}
-    </ScopeContext.Provider>
+  return createElement(
+    ScopeContext.Provider,
+    { value: { scopeFilter, setScopeFilter } },
+    children
   );
 }
 
