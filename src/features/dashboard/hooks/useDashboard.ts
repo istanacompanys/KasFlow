@@ -80,4 +80,50 @@ export function useDashboard() {
         if (dateOnly === todayStr) {
           todayTransactions.push(tx);
           if (tx.type === 'income') todayIncome += tx.amount;
-          if (tx.type === 'expense') today
+          if (tx.type === 'expense') todayExpense += tx.amount;
+        }
+        if (dateOnly.startsWith(monthStr)) {
+          if (tx.type === 'income') monthIncome += tx.amount;
+          if (tx.type === 'expense') monthExpense += tx.amount;
+        }
+      }
+
+      const activeGoals = goals.filter((g) => g.current_amount < g.target_amount);
+      const nearestGoal = activeGoals[0] ?? goals[0] ?? null;
+
+      const upcomingBills = bills.filter(
+        (b) =>
+          b.is_active === 1 &&
+          daysUntil(b.next_due_date) <= APP_CONFIG.UPCOMING_BILL_WINDOW_DAYS
+      );
+
+      const upcomingDebts = debts.filter(
+        (d) =>
+          d.status === 'unpaid' &&
+          d.due_date !== null &&
+          daysUntil(d.due_date) <= APP_CONFIG.UPCOMING_BILL_WINDOW_DAYS
+      );
+
+      setData({
+        walletSummary,
+        todayIncome,
+        todayExpense,
+        monthIncome,
+        monthExpense,
+        todayTransactions,
+        budgets,
+        nearestGoal,
+        upcomingBills,
+        upcomingDebts,
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [scopeFilter]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  return { data, loading, refresh };
+}
