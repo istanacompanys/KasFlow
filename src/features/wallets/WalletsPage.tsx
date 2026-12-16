@@ -82,7 +82,9 @@ export function WalletsPage({ onDataChanged }: WalletsPageProps) {
 
       <Card variant="navy" className="flex flex-col gap-3">
         <div>
-          <p className="text-xs font-medium text-slate-300">Total Kas Tersedia (Tunai, Bank, E-Wallet)</p>
+          <p className="text-xs font-medium text-slate-300">
+            Total Kas Tersedia (Tunai, Bank, E-Wallet)
+          </p>
           <p className="mt-1 text-[32px] font-bold leading-tight tabular-nums text-white">
             {formatRupiah(summary.totalAvailableCash)}
           </p>
@@ -112,3 +114,84 @@ export function WalletsPage({ onDataChanged }: WalletsPageProps) {
           </Button>
         </div>
       </Card>
+
+      {summary.creditCardWallets.length > 0 && (
+        <Card className="border-red-200 bg-red-50/60">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <CreditCard size={18} className="text-kasflow-danger" />
+              <span className="text-xs font-semibold text-kasflow-navy">
+                Total Kewajiban Kartu Kredit
+              </span>
+            </div>
+            <span className="text-sm font-bold tabular-nums text-kasflow-danger">
+              {formatRupiah(summary.totalCreditCardLiability)}
+            </span>
+          </div>
+        </Card>
+      )}
+
+      <div className="flex flex-col gap-2.5">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-kasflow-muted">
+          Dompet Likuid ({summary.liquidWallets.length})
+        </h2>
+        {loading ? (
+          <Card>
+            <p className="text-sm text-kasflow-muted">Memuat daftar dompet...</p>
+          </Card>
+        ) : summary.liquidWallets.length === 0 ? (
+          <EmptyState
+            icon={<WalletIcon size={22} />}
+            title="Belum ada dompet likuid"
+            description="Tambahkan dompet tunai, rekening bank, atau e-wallet."
+          />
+        ) : (
+          summary.liquidWallets.map((wallet) => (
+            <WalletCard
+              key={wallet.id}
+              wallet={wallet}
+              onClick={(w) => {
+                setEditingWallet(w);
+                setFormOpen(true);
+              }}
+            />
+          ))
+        )}
+      </div>
+
+      {summary.creditCardWallets.length > 0 && (
+        <div className="mt-1 flex flex-col gap-2.5">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-kasflow-muted">
+            Kartu Kredit ({summary.creditCardWallets.length})
+          </h2>
+          {summary.creditCardWallets.map((wallet) => (
+            <WalletCard
+              key={wallet.id}
+              wallet={wallet}
+              onClick={(w) => {
+                setEditingWallet(w);
+                setFormOpen(true);
+              }}
+            />
+          ))}
+        </div>
+      )}
+
+      <WalletFormModal
+        open={formOpen}
+        editingWallet={editingWallet}
+        defaultScope={scopeFilter === 'business' ? 'business' : 'personal'}
+        onClose={() => setFormOpen(false)}
+        onSave={handleSaveWallet}
+        onDelete={handleDeleteWallet}
+      />
+
+      <TransferModal
+        open={transferOpen}
+        wallets={allWallets}
+        onClose={() => setTransferOpen(false)}
+        onSubmit={handleTransfer}
+      />
+    </div>
+  );
+}
