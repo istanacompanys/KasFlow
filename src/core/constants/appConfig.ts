@@ -1,0 +1,10 @@
+export const APP_CONFIG = {
+  APP_NAME: 'KasFlow',
+  APP_VERSION: '0.1.0',
+  DB_NAME: 'kasflow_db',
+  DB_VERSION: 1,
+  BUDGET_WARNING_PERCENT: 80,
+  BUDGET_OVER_PERCENT: 100,
+  RECURRING_REMINDER_DAYS: [3, 1] as const,
+  UPCOMING_BILL_WINDOW_DAYS: 7,
+} as const;
