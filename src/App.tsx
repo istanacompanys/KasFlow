@@ -100,4 +100,157 @@ function KasFlowRoot() {
   const handleDeleteTransaction = async (id: string) => {
     await txHook.removeTransaction(id);
     await refreshAll();
-    showToast('
+    showToast('Transaksi dihapus.', 'info');
+  };
+
+  const pageTitle = (() => {
+    if (activeSubView === 'wallets') return 'Dompet & Rekening';
+    if (activeSubView === 'debts') return 'Utang & Piutang';
+    if (activeSubView === 'recurring') return 'Tagihan Rutin';
+    if (activeSubView === 'budgets') return 'Limit Budget';
+    if (activeSubView === 'goals') return 'Target Tabungan';
+    if (activeSubView === 'investments') return 'Investasi & Aset';
+    if (activeTab === 'riwayat') return 'Riwayat Mutasi';
+    if (activeTab === 'laporan') return 'Laporan & Ekspor';
+    return 'KasFlow';
+  })();
+
+  if (!dbReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-kasflow-navy text-white">
+        <div className="text-center">
+          <p className="text-2xl font-bold tracking-tight">KasFlow</p>
+          <p className="mt-1 text-xs text-slate-300">Menyiapkan database lokal...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <AppShell
+      title={pageTitle}
+      activeTab={activeTab}
+      activeSubView={activeSubView}
+      dompetHubOpen={dompetHubOpen}
+      onBack={activeSubView ? () => setActiveSubView(null) : undefined}
+      onSelectTab={handleSelectTab}
+      onOpenDompetHub={() => setDompetHubOpen(true)}
+      onCloseDompetHub={() => setDompetHubOpen(false)}
+      onSelectHubModule={handleSelectHubModule}
+      onOpenQuickAdd={handleOpenQuickAdd}
+    >
+      {activeSubView === 'wallets' ? (
+        <WalletsPage onDataChanged={() => void refreshAll()} />
+      ) : activeSubView === 'debts' || activeSubView === 'recurring' ? (
+        <DebtsPage
+          initialSection={activeSubView === 'recurring' ? 'recurring' : 'debts'}
+          wallets={walletsHook.allWallets}
+          categories={txHook.categories}
+          onDataChanged={() => void refreshAll()}
+        />
+      ) : activeSubView === 'budgets' ? (
+        <div className="flex flex-col gap-3">
+          <ScopeToggle />
+          <Button type="button" fullWidth onClick={() => setBudgetModalOpen(true)}>
+            <Plus size={18} />
+            <span>Tambah Limit Budget</span>
+          </Button>
+          {budgetsHook.budgets.length === 0 ? (
+            <EmptyState
+              icon={<Gauge size={22} />}
+              title="Belum ada limit budget"
+              description="Atur batas pengeluaran harian, mingguan, bulanan, atau tahunan."
+            />
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {budgetsHook.budgets.map((b) => (
+                <BudgetProgressCard
+                  key={b.id}
+                  budget={b}
+                  onDelete={async (id) => {
+                    await budgetsHook.deleteBudget(id);
+                    await dashboard.refresh();
+                    showToast('Limit budget dihapus.', 'info');
+                  }}
+                />
+              ))}
+            </div>
+          )}
+          <BudgetFormModal
+            open={budgetModalOpen}
+            categories={txHook.categories}
+            defaultScope={scopeFilter === 'business' ? 'business' : 'personal'}
+            onClose={() => setBudgetModalOpen(false)}
+            onSave={async (input) => {
+              await budgetsHook.createBudget(input);
+              await dashboard.refresh();
+              showToast('Limit budget disimpan.', 'success');
+            }}
+          />
+        </div>
+      ) : activeSubView === 'goals' ? (
+        <GoalsPage />
+      ) : activeSubView === 'investments' ? (
+        <Card className="flex flex-col items-center gap-3 py-8 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-kasflow-badgeBg text-kasflow-badgeText">
+            <TrendingUp size={22} />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-kasflow-navy">
+              Portofolio Investasi & Multi-Mata Uang
+            </h2>
+            <p className="mt-1 text-xs text-kasflow-muted">
+              Modul ini disiapkan untuk Fase 3 dan diisolasi penuh agar tidak mencampuradukkan
+              saldo kas likuid harian.
+            </p>
+          </div>
+        </Card>
+      ) : activeTab === 'beranda' ? (
+        <DashboardPage
+          data={dashboard.data}
+          loading={dashboard.loading}
+          onEditTransaction={handleEditTransaction}
+          onNavigateSubView={(sv) => setActiveSubView(sv)}
+          onViewHistory={() => setActiveTab('riwayat')}
+        />
+      ) : activeTab === 'riwayat' ? (
+        <HistoryPage
+          transactions={txHook.transactions}
+          wallets={walletsHook.allWallets}
+          categories={txHook.categories}
+          filter={txHook.filter}
+          loading={txHook.loading}
+          onChangeFilter={txHook.setFilter}
+          onEditTransaction={handleEditTransaction}
+        />
+      ) : (
+        <ReportsPage
+          transactions={txHook.transactions}
+          onNavigateSubView={(sv) => setActiveSubView(sv)}
+          onRestored={() => void refreshAll()}
+        />
+      )}
+
+      <QuickAddModal
+        open={quickAddOpen}
+        wallets={walletsHook.allWallets}
+        categories={txHook.categories}
+        editingTx={editingTx}
+        onClose={() => setQuickAddOpen(false)}
+        onSave={handleSaveTransaction}
+        onDelete={handleDeleteTransaction}
+        onCreateCategory={txHook.addCategory}
+      />
+    </AppShell>
+  );
+}
+
+export default function App() {
+  return (
+    <ScopeProvider>
+      <ToastProvider>
+        <KasFlowRoot />
+      </ToastProvider>
+    </ScopeProvider>
+  );
+}
