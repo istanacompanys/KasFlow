@@ -38,6 +38,14 @@ jobs:
             npx cap add android
           fi
 
+      - name: Generate Android App Icons
+        run: |
+          if [ -f "public/logo.png" ]; then
+            mkdir -p assets
+            cp public/logo.png assets/icon.png
+            npx --yes @capacitor/assets generate --android --iconBackgroundColor '#FFFFFF'
+          fi
+
       - name: Sync Capacitor Android
         run: npx cap sync android
 
