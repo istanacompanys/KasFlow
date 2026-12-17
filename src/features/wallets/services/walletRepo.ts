@@ -47,7 +47,11 @@ export async function updateWallet(id: string, patch: UpdateWalletInput): Promis
     if (!cleanPatch.name.trim()) throw new Error('Nama dompet wajib diisi.');
     cleanPatch.name = cleanPatch.name.trim();
   }
-  await dbClient.update<Wallet & Record<string, unknown>>('wallets', id, cleanPatch);
+  await dbClient.update<Wallet & Record<string, unknown>>(
+    'wallets',
+    id,
+    { ...cleanPatch } as Record<string, unknown>
+  );
 }
 
 export async function adjustWalletBalance(id: string, delta: number): Promise<void> {
