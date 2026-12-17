@@ -48,6 +48,13 @@ export function AppShell({
               </button>
             )}
             <h1 className="text-[20px] font-bold tracking-tight text-kasflow-navy">{title}</h1>
+            {!onBack && title === 'KasFlow' && (
+              <img
+                src="/logo.png"
+                alt="Logo KasFlow"
+                className="h-8 w-8 rounded-lg object-contain"
+              />
+            )}
           </div>
           {headerRight && <div className="flex items-center gap-2">{headerRight}</div>}
         </div>
