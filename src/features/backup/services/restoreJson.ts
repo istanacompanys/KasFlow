@@ -33,23 +33,24 @@ export async function restoreBackupJson(rawJson: string): Promise<RestoreSummary
     }
   }
 
-  // 1. Validasi seluruh tabel & baris dulu SEBELUM mengubah database
   const validatedData = new Map<TableName, Record<string, unknown>[]>();
   const tablesToRestore: TableName[] = [];
 
   for (const table of TABLE_NAMES) {
     const rawTable = tables[table];
-    if (rawTable === undefined) {
-      // Tabel opsional tidak ada di backup lama: biarkan data lokal tetap utuh
-      continue;
-    }
+    if (rawTable === undefined) continue;
     if (!Array.isArray(rawTable)) {
       throw new Error(`Struktur tabel "${table}" harus berupa array.`);
     }
 
     const rows: Record<string, unknown>[] = [];
     for (const row of rawTable) {
-      if (!row || typeof row !== 'object' || typeof (row as { id?: unknown }).id !== 'string' || !(row as { id: string }).id.trim()) {
+      if (
+        !row ||
+        typeof row !== 'object' ||
+        typeof (row as { id?: unknown }).id !== 'string' ||
+        !(row as { id: string }).id.trim()
+      ) {
         throw new Error(`Data pada tabel "${table}" tidak memiliki kolom id yang valid.`);
       }
       rows.push(row as Record<string, unknown>);
@@ -59,43 +60,53 @@ export async function restoreBackupJson(rawJson: string): Promise<RestoreSummary
     tablesToRestore.push(table);
   }
 
-  // 2. Snapshot data lama untuk rollback jika penulisan gagal
-  const snapshots = new Map<TableName, Record<string, unknown>[]>();
-  for (const table of tablesToRestore) {
-    const existing = await dbClient.getAll<Record<string, unknown>>(table);
-    snapshots.set(table, existing);
-  }
-
-  const restoredCounts = {} as Record<TableName, number>;
-  for (const table of TABLE_NAMES) {
-    restoredCounts[table] = 0;
-  }
-
-  try {
+  return dbClient.withWriteLock(async () => {
+    const snapshots = new Map<TableName, Record<string, unknown>[]>();
     for (const table of tablesToRestore) {
-      const rows = validatedData.get(table) ?? [];
-      await dbClient.clearTable(table);
-      for (const row of rows) {
-        await dbClient.upsert(table, row);
-      }
-      restoredCounts[table] = rows.length;
+      const existing = await dbClient.getAll<Record<string, unknown>>(table);
+      snapshots.set(table, existing);
     }
-  } catch (err) {
-    // Rollback ke kondisi sebelum restore
-    for (const [table, oldRows] of snapshots.entries()) {
-      try {
+
+    const restoredCounts = {} as Record<TableName, number>;
+    for (const table of TABLE_NAMES) {
+      restoredCounts[table] = 0;
+    }
+
+    const touchedTables: TableName[] = [];
+
+    try {
+      for (const table of tablesToRestore) {
+        const rows = validatedData.get(table) ?? [];
+        touchedTables.push(table);
         await dbClient.clearTable(table);
-        for (const row of oldRows) {
+        for (const row of rows) {
           await dbClient.upsert(table, row);
         }
-      } catch {
-        // Biarkan error asli yang dilempar ke atas
+        restoredCounts[table] = rows.length;
       }
-    }
-    throw err instanceof Error
-      ? new Error(`Restore gagal dan data lama dipulihkan: ${err.message}`)
-      : new Error('Restore gagal dan data lama dipulihkan.');
-  }
+    } catch (err) {
+      const failedRollbacks: TableName[] = [];
+      for (const table of touchedTables) {
+        const oldRows = snapshots.get(table) ?? [];
+        try {
+          await dbClient.clearTable(table);
+          for (const row of oldRows) {
+            await dbClient.upsert(table, row);
+          }
+        } catch {
+          failedRollbacks.push(table);
+        }
+      }
 
-  return { restoredCounts };
+      const reason = err instanceof Error ? err.message : 'Kesalahan tidak diketahui';
+      if (failedRollbacks.length > 0) {
+        throw new Error(
+          `Restore gagal (${reason}) dan rollback gagal pada tabel: ${failedRollbacks.join(', ')}. Jangan tutup aplikasi dan segera backup ulang.`
+        );
+      }
+      throw new Error(`Restore gagal (${reason}). Data lama berhasil dipulihkan.`);
+    }
+
+    return { restoredCounts };
+  });
 }
