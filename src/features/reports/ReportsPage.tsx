@@ -2,6 +2,7 @@ import { ChevronRight, FileSpreadsheet, FileText, Gauge, HandCoins, Target } fro
 import type { SubView } from '@/core/types/common';
 import type { TransactionWithDetails } from '@/core/types/transaction';
 import { BackupPanel } from '@/features/backup/components/BackupPanel';
+import { SecurityPanel } from '@/features/security/components/SecurityPanel';
 import { ScopeToggle } from '@/shared/components/layout/ScopeToggle';
 import { Button } from '@/shared/components/ui/Button';
 import { Card } from '@/shared/components/ui/Card';
@@ -16,12 +17,14 @@ interface ReportsPageProps {
   transactions: TransactionWithDetails[];
   onNavigateSubView: (subView: Exclude<SubView, null>) => void;
   onRestored: () => void;
+  onLockNow: () => void;
 }
 
 export function ReportsPage({
   transactions,
   onNavigateSubView,
   onRestored,
+  onLockNow,
 }: ReportsPageProps) {
   const { scopeFilter } = useScope();
   const { showToast } = useToast();
@@ -84,6 +87,8 @@ export function ReportsPage({
           );
         })}
       </Card>
+
+      <SecurityPanel onLockNow={onLockNow} />
 
       <Card className="flex flex-col gap-2.5">
         <div>
