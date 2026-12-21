@@ -207,6 +207,88 @@ export async function updateTransaction(
   id: string,
   input: CreateTransactionInput
 ): Promise<Transaction> {
-  await deleteTransaction(id);
-  return createTransaction(input);
+  // 1. Validasi & cek keberadaan seluruh record SEBELUM mengubah apa pun
+  const err = validateTransactionInput(input);
+  if (err) throw new Error(err);
+
+  const existing = await dbClient.getById<Transaction>('transactions', id);
+  if (!existing) throw new Error('Transaksi lama tidak ditemukan.');
+
+  const newSrcWallet = await getWalletById(input.wallet_id);
+  if (!newSrcWallet) throw new Error('Dompet asal tidak ditemukan.');
+
+  let newDstWallet: Wallet | null = null;
+  if (input.type === 'transfer') {
+    newDstWallet = input.to_wallet_id ? await getWalletById(input.to_wallet_id) : null;
+    if (!newDstWallet) throw new Error('Dompet tujuan tidak ditemukan.');
+  }
+
+  const oldSrcWallet = await getWalletById(existing.wallet_id);
+  const oldDstWallet =
+    existing.type === 'transfer' && existing.to_wallet_id
+      ? await getWalletById(existing.to_wallet_id)
+      : null;
+
+  // 2. Hitung delta bersih per dompet (revert lama + apply baru)
+  const deltaByWallet = new Map<string, number>();
+  const addDelta = (walletId: string, delta: number) => {
+    deltaByWallet.set(walletId, (deltaByWallet.get(walletId) ?? 0) + delta);
+  };
+
+  if (oldSrcWallet) {
+    addDelta(
+      oldSrcWallet.id,
+      -computeBalanceDelta(oldSrcWallet.type, existing.type, existing.amount, 'source')
+    );
+  }
+  if (oldDstWallet) {
+    addDelta(
+      oldDstWallet.id,
+      -computeBalanceDelta(oldDstWallet.type, existing.type, existing.amount, 'destination')
+    );
+  }
+
+  addDelta(
+    newSrcWallet.id,
+    computeBalanceDelta(newSrcWallet.type, input.type, input.amount, 'source')
+  );
+  if (input.type === 'transfer' && newDstWallet) {
+    addDelta(
+      newDstWallet.id,
+      computeBalanceDelta(newDstWallet.type, input.type, input.amount, 'destination')
+    );
+  }
+
+  // 3. Pertahankan id & created_at lama
+  const updated: Transaction = {
+    id: existing.id,
+    wallet_id: input.wallet_id,
+    to_wallet_id: input.type === 'transfer' ? (input.to_wallet_id ?? null) : null,
+    category_id: input.type === 'transfer' ? null : (input.category_id ?? null),
+    type: input.type,
+    amount: input.amount,
+    note: input.note?.trim() || null,
+    date: input.date,
+    created_at: existing.created_at,
+  };
+
+  await dbClient.update<Transaction & Record<string, unknown>>('transactions', id, {
+    ...updated,
+  } as Record<string, unknown>);
+
+  // 4. Terapkan perubahan saldo bersih (jika gagal, kembalikan baris transaksi lama)
+  try {
+    for (const [walletId, delta] of deltaByWallet.entries()) {
+      if (delta !== 0) {
+        await adjustWalletBalance(walletId, delta);
+      }
+    }
+  } catch (applyErr) {
+    await dbClient.update<Transaction & Record<string, unknown>>('transactions', id, {
+      ...existing,
+    } as Record<string, unknown>);
+    throw applyErr;
+  }
+
+  return updated;
 }
