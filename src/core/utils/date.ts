@@ -77,12 +77,23 @@ export function addFrequencyToDate(
   frequency: 'weekly' | 'monthly' | 'yearly'
 ): string {
   const d = parseLocalDate(isoDate);
+  const originalDay = d.getDate();
+
   if (frequency === 'weekly') {
-    d.setDate(d.getDate() + 7);
-  } else if (frequency === 'monthly') {
-    d.setMonth(d.getMonth() + 1);
-  } else {
-    d.setFullYear(d.getFullYear() + 1);
+    d.setDate(originalDay + 7);
+    return toLocalDateString(d);
   }
-  return toLocalDateString(d);
+
+  if (frequency === 'monthly') {
+    const targetYear = d.getFullYear() + Math.floor((d.getMonth() + 1) / 12);
+    const targetMonth = (d.getMonth() + 1) % 12;
+    const lastDayOfTarget = new Date(targetYear, targetMonth + 1, 0).getDate();
+    return toLocalDateString(new Date(targetYear, targetMonth, Math.min(originalDay, lastDayOfTarget)));
+  }
+
+  // yearly
+  const targetYear = d.getFullYear() + 1;
+  const targetMonth = d.getMonth();
+  const lastDayOfTarget = new Date(targetYear, targetMonth + 1, 0).getDate();
+  return toLocalDateString(new Date(targetYear, targetMonth, Math.min(originalDay, lastDayOfTarget)));
 }
