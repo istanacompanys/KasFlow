@@ -33,24 +33,68 @@ export async function restoreBackupJson(rawJson: string): Promise<RestoreSummary
     }
   }
 
-  const restoredCounts = {} as Record<TableName, number>;
+  // 1. Validasi seluruh tabel & baris dulu SEBELUM mengubah database
+  const validatedData = new Map<TableName, Record<string, unknown>[]>();
+  const tablesToRestore: TableName[] = [];
 
   for (const table of TABLE_NAMES) {
-    const rows = Array.isArray(tables[table])
-      ? (tables[table] as Record<string, unknown>[])
-      : [];
+    const rawTable = tables[table];
+    if (rawTable === undefined) {
+      // Tabel opsional tidak ada di backup lama: biarkan data lokal tetap utuh
+      continue;
+    }
+    if (!Array.isArray(rawTable)) {
+      throw new Error(`Struktur tabel "${table}" harus berupa array.`);
+    }
 
-    for (const row of rows) {
-      if (!row || typeof row !== 'object' || !('id' in row)) {
+    const rows: Record<string, unknown>[] = [];
+    for (const row of rawTable) {
+      if (!row || typeof row !== 'object' || typeof (row as { id?: unknown }).id !== 'string' || !(row as { id: string }).id.trim()) {
         throw new Error(`Data pada tabel "${table}" tidak memiliki kolom id yang valid.`);
       }
+      rows.push(row as Record<string, unknown>);
     }
 
-    await dbClient.clearTable(table);
-    for (const row of rows) {
-      await dbClient.upsert(table, row);
+    validatedData.set(table, rows);
+    tablesToRestore.push(table);
+  }
+
+  // 2. Snapshot data lama untuk rollback jika penulisan gagal
+  const snapshots = new Map<TableName, Record<string, unknown>[]>();
+  for (const table of tablesToRestore) {
+    const existing = await dbClient.getAll<Record<string, unknown>>(table);
+    snapshots.set(table, existing);
+  }
+
+  const restoredCounts = {} as Record<TableName, number>;
+  for (const table of TABLE_NAMES) {
+    restoredCounts[table] = 0;
+  }
+
+  try {
+    for (const table of tablesToRestore) {
+      const rows = validatedData.get(table) ?? [];
+      await dbClient.clearTable(table);
+      for (const row of rows) {
+        await dbClient.upsert(table, row);
+      }
+      restoredCounts[table] = rows.length;
     }
-    restoredCounts[table] = rows.length;
+  } catch (err) {
+    // Rollback ke kondisi sebelum restore
+    for (const [table, oldRows] of snapshots.entries()) {
+      try {
+        await dbClient.clearTable(table);
+        for (const row of oldRows) {
+          await dbClient.upsert(table, row);
+        }
+      } catch {
+        // Biarkan error asli yang dilempar ke atas
+      }
+    }
+    throw err instanceof Error
+      ? new Error(`Restore gagal dan data lama dipulihkan: ${err.message}`)
+      : new Error('Restore gagal dan data lama dipulihkan.');
   }
 
   return { restoredCounts };
