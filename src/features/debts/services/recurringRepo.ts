@@ -4,7 +4,9 @@ import type { ScopeFilter } from '@/core/types/common';
 import type { CreateRecurringBillInput, RecurringBill } from '@/core/types/debt';
 import { addFrequencyToDate, daysUntil, toLocalDateString } from '@/core/utils/date';
 import { generateId, validatePositiveAmount, validateRequiredText } from '@/core/utils/validation';
-import { createTransaction } from '@/features/transactions/services/transactionRepo';
+import { createTransactionUnlocked } from '@/features/transactions/services/transactionRepo';
+
+const payingBillIds = new Set<string>();
 
 export async function getRecurringBills(
   scopeFilter: ScopeFilter = 'all'
@@ -49,23 +51,46 @@ export async function toggleRecurringBillActive(id: string, active: boolean): Pr
 }
 
 export async function markRecurringBillPaid(id: string): Promise<void> {
-  const bill = await dbClient.getById<RecurringBill>('recurring_bills', id);
-  if (!bill) throw new Error('Tagihan rutin tidak ditemukan.');
+  if (payingBillIds.has(id)) {
+    throw new Error('Pembayaran tagihan sedang diproses.');
+  }
+  payingBillIds.add(id);
 
-  const today = toLocalDateString();
-  await createTransaction({
-    type: 'expense',
-    wallet_id: bill.wallet_id,
-    category_id: bill.category_id,
-    amount: bill.amount,
-    date: `${today}T12:00:00`,
-    note: `Tagihan rutin: ${bill.name}`,
-  });
+  try {
+    await dbClient.withWriteLock(async () => {
+      const bill = await dbClient.getById<RecurringBill>('recurring_bills', id);
+      if (!bill) throw new Error('Tagihan rutin tidak ditemukan.');
 
-  const nextDue = addFrequencyToDate(bill.next_due_date, bill.frequency);
-  await dbClient.update<RecurringBill & Record<string, unknown>>('recurring_bills', id, {
-    next_due_date: nextDue,
-  });
+      const previousDueDate = bill.next_due_date;
+      const nextDue = addFrequencyToDate(previousDueDate, bill.frequency);
+
+      // Majukan jatuh tempo terlebih dahulu di dalam write lock
+      await dbClient.update<RecurringBill & Record<string, unknown>>('recurring_bills', id, {
+        next_due_date: nextDue,
+      });
+
+      const today = toLocalDateString();
+      try {
+        await createTransactionUnlocked({
+          type: 'expense',
+          wallet_id: bill.wallet_id,
+          category_id: bill.category_id,
+          amount: bill.amount,
+          date: `${today}T12:00:00`,
+          note: `Tagihan rutin: ${bill.name}`,
+        });
+      } catch (err) {
+        await dbClient
+          .update<RecurringBill & Record<string, unknown>>('recurring_bills', id, {
+            next_due_date: previousDueDate,
+          })
+          .catch(() => undefined);
+        throw err;
+      }
+    });
+  } finally {
+    payingBillIds.delete(id);
+  }
 }
 
 export async function deleteRecurringBill(id: string): Promise<void> {
