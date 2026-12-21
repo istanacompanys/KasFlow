@@ -29,6 +29,7 @@ function KasFlowRoot() {
   const { showToast } = useToast();
 
   const [dbReady, setDbReady] = useState(false);
+  const [dbError, setDbError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>('beranda');
   const [activeSubView, setActiveSubView] = useState<SubView>(null);
   const [dompetHubOpen, setDompetHubOpen] = useState(false);
@@ -50,21 +51,21 @@ function KasFlowRoot() {
     ]);
   }, [dashboard, walletsHook, txHook, budgetsHook]);
 
+  const initAppDatabase = useCallback(async () => {
+    setDbError(null);
+    try {
+      await seedDatabase();
+      setDbReady(true);
+      await refreshAll();
+    } catch (err) {
+      console.error('Database init error:', err);
+      setDbError(err instanceof Error ? err.message : 'Gagal membuka database lokal.');
+    }
+  }, [refreshAll]);
+
   useEffect(() => {
-    let mounted = true;
-    seedDatabase()
-      .then(async () => {
-        if (!mounted) return;
-        setDbReady(true);
-        await refreshAll();
-      })
-      .catch((err) => {
-        console.error('Database init error:', err);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    void initAppDatabase();
+  }, [initAppDatabase]);
 
   const handleSelectTab = (tab: AppTab) => {
     setActiveSubView(null);
@@ -114,6 +115,22 @@ function KasFlowRoot() {
     if (activeTab === 'laporan') return 'Laporan & Ekspor';
     return 'KasFlow';
   })();
+
+  if (dbError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-kasflow-navy p-6 text-white">
+        <div className="w-full max-w-sm rounded-card bg-kasflow-slate p-5 text-center border border-slate-700">
+          <p className="text-lg font-bold">Database Lokal Gagal Dibuka</p>
+          <p className="mt-2 text-xs text-slate-300">{dbError}</p>
+          <div className="mt-4">
+            <Button type="button" fullWidth onClick={() => void initAppDatabase()}>
+              Coba Lagi
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!dbReady) {
     return (
