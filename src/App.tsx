@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Gauge, Plus, TrendingUp } from 'lucide-react';
 import { seedDatabase } from '@/core/db/seed';
 import type { AppTab, SubView } from '@/core/types/common';
@@ -42,14 +42,21 @@ function KasFlowRoot() {
   const txHook = useTransactions();
   const budgetsHook = useBudgets();
 
+  const refreshDashboard = dashboard.refresh;
+  const refreshWallets = walletsHook.refresh;
+  const refreshTx = txHook.refresh;
+  const refreshBudgets = budgetsHook.refresh;
+
+  const didInitRef = useRef(false);
+
   const refreshAll = useCallback(async () => {
     await Promise.all([
-      dashboard.refresh(),
-      walletsHook.refresh(),
-      txHook.refresh(),
-      budgetsHook.refresh(),
+      refreshDashboard(),
+      refreshWallets(),
+      refreshTx(),
+      refreshBudgets(),
     ]);
-  }, [dashboard, walletsHook, txHook, budgetsHook]);
+  }, [refreshDashboard, refreshWallets, refreshTx, refreshBudgets]);
 
   const initAppDatabase = useCallback(async () => {
     setDbError(null);
@@ -64,6 +71,8 @@ function KasFlowRoot() {
   }, [refreshAll]);
 
   useEffect(() => {
+    if (didInitRef.current) return;
+    didInitRef.current = true;
     void initAppDatabase();
   }, [initAppDatabase]);
 
@@ -119,7 +128,7 @@ function KasFlowRoot() {
   if (dbError) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-kasflow-navy p-6 text-white">
-        <div className="w-full max-w-sm rounded-card bg-kasflow-slate p-5 text-center border border-slate-700">
+        <div className="w-full max-w-sm rounded-card border border-slate-700 bg-kasflow-slate p-5 text-center">
           <p className="text-lg font-bold">Database Lokal Gagal Dibuka</p>
           <p className="mt-2 text-xs text-slate-300">{dbError}</p>
           <div className="mt-4">
@@ -186,7 +195,7 @@ function KasFlowRoot() {
                   budget={b}
                   onDelete={async (id) => {
                     await budgetsHook.deleteBudget(id);
-                    await dashboard.refresh();
+                    await refreshDashboard();
                     showToast('Limit budget dihapus.', 'info');
                   }}
                 />
@@ -200,7 +209,7 @@ function KasFlowRoot() {
             onClose={() => setBudgetModalOpen(false)}
             onSave={async (input) => {
               await budgetsHook.createBudget(input);
-              await dashboard.refresh();
+              await refreshDashboard();
               showToast('Limit budget disimpan.', 'success');
             }}
           />
