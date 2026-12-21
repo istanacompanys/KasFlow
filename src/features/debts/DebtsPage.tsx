@@ -49,6 +49,7 @@ export function DebtsPage({
   const [billModalOpen, setBillModalOpen] = useState(false);
   const [installmentId, setInstallmentId] = useState<string | null>(null);
   const [installmentAmount, setInstallmentAmount] = useState('');
+  const [payingBillId, setPayingBillId] = useState<string | null>(null);
 
   useEffect(() => {
     setSection(initialSection);
@@ -87,9 +88,25 @@ export function DebtsPage({
     showToast('Cicilan berhasil dicatat.', 'success');
   };
 
+  const handlePayBill = async (bill: RecurringBill) => {
+    if (payingBillId) return;
+    setPayingBillId(bill.id);
+    try {
+      await markRecurringBillPaid(bill.id);
+      await refresh();
+      onDataChanged?.();
+      showToast(`Tagihan ${bill.name} dibayar & dicatat ke transaksi.`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal membayar tagihan.', 'error');
+    } finally {
+      setPayingBillId(null);
+    }
+  };
+
   const renderBillCard = (bill: RecurringBill) => {
     const diff = daysUntil(bill.next_due_date);
     const isH3orH1 = bill.is_active === 1 && diff <= 3;
+    const isPaying = payingBillId === bill.id;
 
     return (
       <Card key={bill.id} className="flex flex-col gap-2.5">
@@ -119,38 +136,36 @@ export function DebtsPage({
           {bill.is_active === 1 && (
             <Button
               type="button"
-              onClick={async () => {
-                await markRecurringBillPaid(bill.id);
-                await refresh();
-                onDataChanged?.();
-                showToast(`Tagihan ${bill.name} dibayar & dicatat ke transaksi.`, 'success');
-              }}
+              disabled={payingBillId !== null}
+              onClick={() => void handlePayBill(bill)}
               className="flex-1 min-h-[44px]"
             >
               <CheckCircle2 size={16} />
-              <span>Bayar Sekarang</span>
+              <span>{isPaying ? 'Memproses...' : 'Bayar Sekarang'}</span>
             </Button>
           )}
           <button
             type="button"
+            disabled={payingBillId !== null}
             onClick={async () => {
               await toggleRecurringBillActive(bill.id, bill.is_active === 0);
               await refresh();
             }}
             aria-label={bill.is_active === 1 ? 'Jeda tagihan' : 'Aktifkan tagihan'}
-            className="flex h-11 w-11 items-center justify-center rounded-xl border border-kasflow-border text-kasflow-muted hover:bg-kasflow-surface"
+            className="flex h-11 w-11 items-center justify-center rounded-xl border border-kasflow-border text-kasflow-muted hover:bg-kasflow-surface disabled:opacity-50"
           >
             {bill.is_active === 1 ? <Pause size={16} /> : <Play size={16} />}
           </button>
           <button
             type="button"
+            disabled={payingBillId !== null}
             onClick={async () => {
               await deleteRecurringBill(bill.id);
               await refresh();
               showToast('Tagihan rutin dihapus.', 'info');
             }}
             aria-label="Hapus tagihan"
-            className="flex h-11 w-11 items-center justify-center rounded-xl border border-kasflow-border text-kasflow-danger hover:bg-red-50"
+            className="flex h-11 w-11 items-center justify-center rounded-xl border border-kasflow-border text-kasflow-danger hover:bg-red-50 disabled:opacity-50"
           >
             <Trash2 size={16} />
           </button>
@@ -189,7 +204,7 @@ export function DebtsPage({
       {section === 'debts' ? (
         <>
           <div className="flex items-center justify-between gap-2">
-            <div className="grid flex-1 grid-cols-2 gap-1.5 rounded-xl bg-white p-1 border border-kasflow-border">
+            <div className="grid flex-1 grid-cols-2 gap-1.5 rounded-xl border border-kasflow-border bg-white p-1">
               <button
                 type="button"
                 onClick={() => setDebtTab('debt')}
