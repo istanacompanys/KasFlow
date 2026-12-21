@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { BiometricAuth } from '@aparajita/capacitor-biometric-auth';
 import { Capacitor } from '@capacitor/core';
 
-/**
- * Wrapper biometrik (Fingerprint / Face Unlock).
- * Menggunakan WebAuthn platform authenticator bila tersedia;
- * jika belum didukung di perangkat/browser, otomatis fallback ke PIN 6-digit.
- */
 export function useBiometrics() {
   const [available, setAvailable] = useState(false);
   const [checking, setChecking] = useState(true);
@@ -13,24 +9,24 @@ export function useBiometrics() {
   useEffect(() => {
     let active = true;
     const checkSupport = async () => {
-      try {
-        if (
-          typeof window !== 'undefined' &&
-          'PublicKeyCredential' in window &&
-          typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function'
-        ) {
-          const ok =
-            await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
-          if (active) setAvailable(ok);
-        } else if (active) {
+      if (!Capacitor.isNativePlatform()) {
+        if (active) {
           setAvailable(false);
+          setChecking(false);
         }
+        return;
+      }
+
+      try {
+        const info = await BiometricAuth.checkBiometry();
+        if (active) setAvailable(info.isAvailable);
       } catch {
         if (active) setAvailable(false);
       } finally {
         if (active) setChecking(false);
       }
     };
+
     void checkSupport();
     return () => {
       active = false;
@@ -41,39 +37,21 @@ export function useBiometrics() {
     if (!available) {
       return {
         ok: false,
-        message: Capacitor.isNativePlatform()
-          ? 'Biometrik belum tersedia di perangkat ini. Gunakan PIN 6-digit.'
-          : 'Biometrik tidak tersedia di browser. Gunakan PIN 6-digit.',
+        message: 'Biometrik belum tersedia di perangkat ini. Gunakan PIN 6-digit.',
       };
     }
 
     try {
-      const challenge = new Uint8Array(32);
-      crypto.getRandomValues(challenge);
-      const userId = new Uint8Array(16);
-      crypto.getRandomValues(userId);
-
-      const cred = await navigator.credentials.create({
-        publicKey: {
-          challenge,
-          rp: { name: 'KasFlow' },
-          user: {
-            id: userId,
-            name: 'kasflow-local',
-            displayName: 'Pengguna KasFlow',
-          },
-          pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
-          authenticatorSelection: {
-            authenticatorAttachment: 'platform',
-            userVerification: 'required',
-          },
-          timeout: 30000,
-        },
+      await BiometricAuth.authenticate({
+        reason: 'Verifikasi identitas untuk membuka KasFlow',
+        cancelTitle: 'Gunakan PIN',
+        allowDeviceCredential: false,
+        androidTitle: 'Kunci KasFlow',
+        androidSubtitle: 'Sentuh sensor sidik jari atau gunakan pengenalan wajah',
       });
-
-      return cred ? { ok: true } : { ok: false, message: 'Verifikasi biometrik dibatalkan.' };
+      return { ok: true };
     } catch {
-      return { ok: false, message: 'Verifikasi biometrik gagal. Silakan masukkan PIN.' };
+      return { ok: false, message: 'Verifikasi biometrik dibatalkan. Silakan masukkan PIN.' };
     }
   }, [available]);
 
