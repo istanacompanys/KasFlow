@@ -15,12 +15,30 @@ class DatabaseClient {
   private nativeDb: SQLiteDBConnection | null = null;
   private idb: IDBDatabase | null = null;
   private initPromise: Promise<void> | null = null;
+  private writeQueue: Promise<unknown> = Promise.resolve();
   private isNative = Capacitor.isNativePlatform();
 
   async init(): Promise<void> {
     if (this.initPromise) return this.initPromise;
-    this.initPromise = this.doInit();
+    this.initPromise = this.doInit().catch((err) => {
+      // Reset agar percobaan ulang (retry) bisa dijalankan kembali
+      this.initPromise = null;
+      throw err;
+    });
     return this.initPromise;
+  }
+
+  /**
+   * Menjalankan operasi baca-ubah-tulis secara berurutan (serial)
+   * agar dua operasi bersamaan tidak saling menimpa saldo/data.
+   */
+  withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
+    const next = this.writeQueue.then(operation, operation);
+    this.writeQueue = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
   }
 
   private async doInit(): Promise<void> {
