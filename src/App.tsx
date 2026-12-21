@@ -11,6 +11,8 @@ import { useDashboard } from '@/features/dashboard/hooks/useDashboard';
 import { DebtsPage } from '@/features/debts/DebtsPage';
 import { GoalsPage } from '@/features/goals/GoalsPage';
 import { ReportsPage } from '@/features/reports/ReportsPage';
+import { LockScreen } from '@/features/security/LockScreen';
+import { isLockEnabled } from '@/features/security/services/pinLock';
 import { QuickAddModal } from '@/features/transactions/components/QuickAddModal';
 import { HistoryPage } from '@/features/transactions/HistoryPage';
 import { useTransactions } from '@/features/transactions/hooks/useTransactions';
@@ -30,6 +32,7 @@ function KasFlowRoot() {
 
   const [dbReady, setDbReady] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
+  const [locked, setLocked] = useState(() => isLockEnabled());
   const [activeTab, setActiveTab] = useState<AppTab>('beranda');
   const [activeSubView, setActiveSubView] = useState<SubView>(null);
   const [dompetHubOpen, setDompetHubOpen] = useState(false);
@@ -152,6 +155,10 @@ function KasFlowRoot() {
     );
   }
 
+  if (locked) {
+    return <LockScreen onUnlock={() => setLocked(false)} />;
+  }
+
   return (
     <AppShell
       title={pageTitle}
@@ -254,6 +261,7 @@ function KasFlowRoot() {
           transactions={txHook.transactions}
           onNavigateSubView={(sv) => setActiveSubView(sv)}
           onRestored={() => void refreshAll()}
+          onLockNow={() => setLocked(true)}
         />
       )}
 
