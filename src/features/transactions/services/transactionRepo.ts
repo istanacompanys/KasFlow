@@ -26,7 +26,6 @@ function computeBalanceDelta(
   if (txType === 'expense') {
     return isCreditCard ? amount : -amount;
   }
-  // transfer
   if (role === 'source') {
     return isCreditCard ? amount : -amount;
   }
@@ -134,7 +133,12 @@ export async function getTransactionsWithDetails(
   });
 }
 
-export async function createTransaction(input: CreateTransactionInput): Promise<Transaction> {
+/**
+ * Helper internal: harus dipanggil DI DALAM dbClient.withWriteLock(...).
+ */
+export async function createTransactionUnlocked(
+  input: CreateTransactionInput
+): Promise<Transaction> {
   const err = validateTransactionInput(input);
   if (err) throw new Error(err);
 
@@ -161,134 +165,166 @@ export async function createTransaction(input: CreateTransactionInput): Promise<
 
   await dbClient.insert('transactions', { ...tx });
 
-  const srcDelta = computeBalanceDelta(srcWallet.type, tx.type, tx.amount, 'source');
-  await adjustWalletBalance(srcWallet.id, srcDelta);
+  const appliedDeltas: { id: string; delta: number }[] = [];
+  try {
+    const srcDelta = computeBalanceDelta(srcWallet.type, tx.type, tx.amount, 'source');
+    await adjustWalletBalance(srcWallet.id, srcDelta);
+    appliedDeltas.push({ id: srcWallet.id, delta: srcDelta });
 
-  if (tx.type === 'transfer' && dstWallet) {
-    const dstDelta = computeBalanceDelta(dstWallet.type, tx.type, tx.amount, 'destination');
-    await adjustWalletBalance(dstWallet.id, dstDelta);
+    if (tx.type === 'transfer' && dstWallet) {
+      const dstDelta = computeBalanceDelta(dstWallet.type, tx.type, tx.amount, 'destination');
+      await adjustWalletBalance(dstWallet.id, dstDelta);
+      appliedDeltas.push({ id: dstWallet.id, delta: dstDelta });
+    }
+  } catch (applyErr) {
+    for (const item of appliedDeltas.reverse()) {
+      await adjustWalletBalance(item.id, -item.delta).catch(() => undefined);
+    }
+    await dbClient.remove('transactions', tx.id).catch(() => undefined);
+    throw applyErr;
   }
 
   return tx;
 }
 
+export async function createTransaction(input: CreateTransactionInput): Promise<Transaction> {
+  return dbClient.withWriteLock(() => createTransactionUnlocked(input));
+}
+
 export async function deleteTransaction(id: string): Promise<void> {
-  const existing = await dbClient.getById<Transaction>('transactions', id);
-  if (!existing) return;
+  return dbClient.withWriteLock(async () => {
+    const existing = await dbClient.getById<Transaction>('transactions', id);
+    if (!existing) return;
 
-  const srcWallet = await getWalletById(existing.wallet_id);
-  if (srcWallet) {
-    const revertSrc = -computeBalanceDelta(
-      srcWallet.type,
-      existing.type,
-      existing.amount,
-      'source'
-    );
-    await adjustWalletBalance(srcWallet.id, revertSrc);
-  }
+    const srcWallet = await getWalletById(existing.wallet_id);
+    const dstWallet =
+      existing.type === 'transfer' && existing.to_wallet_id
+        ? await getWalletById(existing.to_wallet_id)
+        : null;
 
-  if (existing.type === 'transfer' && existing.to_wallet_id) {
-    const dstWallet = await getWalletById(existing.to_wallet_id);
-    if (dstWallet) {
-      const revertDst = -computeBalanceDelta(
-        dstWallet.type,
-        existing.type,
-        existing.amount,
-        'destination'
-      );
-      await adjustWalletBalance(dstWallet.id, revertDst);
+    const appliedDeltas: { id: string; delta: number }[] = [];
+    try {
+      if (srcWallet) {
+        const revertSrc = -computeBalanceDelta(
+          srcWallet.type,
+          existing.type,
+          existing.amount,
+          'source'
+        );
+        await adjustWalletBalance(srcWallet.id, revertSrc);
+        appliedDeltas.push({ id: srcWallet.id, delta: revertSrc });
+      }
+      if (dstWallet) {
+        const revertDst = -computeBalanceDelta(
+          dstWallet.type,
+          existing.type,
+          existing.amount,
+          'destination'
+        );
+        await adjustWalletBalance(dstWallet.id, revertDst);
+        appliedDeltas.push({ id: dstWallet.id, delta: revertDst });
+      }
+      await dbClient.remove('transactions', id);
+    } catch (err) {
+      for (const item of appliedDeltas.reverse()) {
+        await adjustWalletBalance(item.id, -item.delta).catch(() => undefined);
+      }
+      throw err;
     }
-  }
-
-  await dbClient.remove('transactions', id);
+  });
 }
 
 export async function updateTransaction(
   id: string,
   input: CreateTransactionInput
 ): Promise<Transaction> {
-  // 1. Validasi & cek keberadaan seluruh record SEBELUM mengubah apa pun
-  const err = validateTransactionInput(input);
-  if (err) throw new Error(err);
+  return dbClient.withWriteLock(async () => {
+    const err = validateTransactionInput(input);
+    if (err) throw new Error(err);
 
-  const existing = await dbClient.getById<Transaction>('transactions', id);
-  if (!existing) throw new Error('Transaksi lama tidak ditemukan.');
+    const existing = await dbClient.getById<Transaction>('transactions', id);
+    if (!existing) throw new Error('Transaksi lama tidak ditemukan.');
 
-  const newSrcWallet = await getWalletById(input.wallet_id);
-  if (!newSrcWallet) throw new Error('Dompet asal tidak ditemukan.');
+    const newSrcWallet = await getWalletById(input.wallet_id);
+    if (!newSrcWallet) throw new Error('Dompet asal tidak ditemukan.');
 
-  let newDstWallet: Wallet | null = null;
-  if (input.type === 'transfer') {
-    newDstWallet = input.to_wallet_id ? await getWalletById(input.to_wallet_id) : null;
-    if (!newDstWallet) throw new Error('Dompet tujuan tidak ditemukan.');
-  }
-
-  const oldSrcWallet = await getWalletById(existing.wallet_id);
-  const oldDstWallet =
-    existing.type === 'transfer' && existing.to_wallet_id
-      ? await getWalletById(existing.to_wallet_id)
-      : null;
-
-  // 2. Hitung delta bersih per dompet (revert lama + apply baru)
-  const deltaByWallet = new Map<string, number>();
-  const addDelta = (walletId: string, delta: number) => {
-    deltaByWallet.set(walletId, (deltaByWallet.get(walletId) ?? 0) + delta);
-  };
-
-  if (oldSrcWallet) {
-    addDelta(
-      oldSrcWallet.id,
-      -computeBalanceDelta(oldSrcWallet.type, existing.type, existing.amount, 'source')
-    );
-  }
-  if (oldDstWallet) {
-    addDelta(
-      oldDstWallet.id,
-      -computeBalanceDelta(oldDstWallet.type, existing.type, existing.amount, 'destination')
-    );
-  }
-
-  addDelta(
-    newSrcWallet.id,
-    computeBalanceDelta(newSrcWallet.type, input.type, input.amount, 'source')
-  );
-  if (input.type === 'transfer' && newDstWallet) {
-    addDelta(
-      newDstWallet.id,
-      computeBalanceDelta(newDstWallet.type, input.type, input.amount, 'destination')
-    );
-  }
-
-  // 3. Pertahankan id & created_at lama
-  const updated: Transaction = {
-    id: existing.id,
-    wallet_id: input.wallet_id,
-    to_wallet_id: input.type === 'transfer' ? (input.to_wallet_id ?? null) : null,
-    category_id: input.type === 'transfer' ? null : (input.category_id ?? null),
-    type: input.type,
-    amount: input.amount,
-    note: input.note?.trim() || null,
-    date: input.date,
-    created_at: existing.created_at,
-  };
-
-  await dbClient.update<Transaction & Record<string, unknown>>('transactions', id, {
-    ...updated,
-  } as Record<string, unknown>);
-
-  // 4. Terapkan perubahan saldo bersih (jika gagal, kembalikan baris transaksi lama)
-  try {
-    for (const [walletId, delta] of deltaByWallet.entries()) {
-      if (delta !== 0) {
-        await adjustWalletBalance(walletId, delta);
-      }
+    let newDstWallet: Wallet | null = null;
+    if (input.type === 'transfer') {
+      newDstWallet = input.to_wallet_id ? await getWalletById(input.to_wallet_id) : null;
+      if (!newDstWallet) throw new Error('Dompet tujuan tidak ditemukan.');
     }
-  } catch (applyErr) {
-    await dbClient.update<Transaction & Record<string, unknown>>('transactions', id, {
-      ...existing,
-    } as Record<string, unknown>);
-    throw applyErr;
-  }
 
-  return updated;
+    const oldSrcWallet = await getWalletById(existing.wallet_id);
+    const oldDstWallet =
+      existing.type === 'transfer' && existing.to_wallet_id
+        ? await getWalletById(existing.to_wallet_id)
+        : null;
+
+    const deltaByWallet = new Map<string, number>();
+    const addDelta = (walletId: string, delta: number) => {
+      deltaByWallet.set(walletId, (deltaByWallet.get(walletId) ?? 0) + delta);
+    };
+
+    if (oldSrcWallet) {
+      addDelta(
+        oldSrcWallet.id,
+        -computeBalanceDelta(oldSrcWallet.type, existing.type, existing.amount, 'source')
+      );
+    }
+    if (oldDstWallet) {
+      addDelta(
+        oldDstWallet.id,
+        -computeBalanceDelta(oldDstWallet.type, existing.type, existing.amount, 'destination')
+      );
+    }
+
+    addDelta(
+      newSrcWallet.id,
+      computeBalanceDelta(newSrcWallet.type, input.type, input.amount, 'source')
+    );
+    if (input.type === 'transfer' && newDstWallet) {
+      addDelta(
+        newDstWallet.id,
+        computeBalanceDelta(newDstWallet.type, input.type, input.amount, 'destination')
+      );
+    }
+
+    const updated: Transaction = {
+      id: existing.id,
+      wallet_id: input.wallet_id,
+      to_wallet_id: input.type === 'transfer' ? (input.to_wallet_id ?? null) : null,
+      category_id: input.type === 'transfer' ? null : (input.category_id ?? null),
+      type: input.type,
+      amount: input.amount,
+      note: input.note?.trim() || null,
+      date: input.date,
+      created_at: existing.created_at,
+    };
+
+    await dbClient.update<Transaction & Record<string, unknown>>('transactions', id, {
+      ...updated,
+    } as Record<string, unknown>);
+
+    const appliedDeltas: { id: string; delta: number }[] = [];
+    try {
+      for (const [walletId, delta] of deltaByWallet.entries()) {
+        if (delta !== 0) {
+          await adjustWalletBalance(walletId, delta);
+          appliedDeltas.push({ id: walletId, delta });
+        }
+      }
+    } catch (applyErr) {
+      for (const item of appliedDeltas.reverse()) {
+        await adjustWalletBalance(item.id, -item.delta).catch(() => undefined);
+      }
+      await dbClient
+        .update<Transaction & Record<string, unknown>>('transactions', id, {
+          ...existing,
+        } as Record<string, unknown>)
+        .catch(() => undefined);
+      throw applyErr;
+    }
+
+    return updated;
+  });
 }
