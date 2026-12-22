@@ -1,7 +1,19 @@
-import { ChevronRight, FileSpreadsheet, FileText, Gauge, HandCoins, Target } from 'lucide-react';
+import { useState } from 'react';
+import {
+  ChevronRight,
+  FileSpreadsheet,
+  FileText,
+  FileUp,
+  Gauge,
+  HandCoins,
+  Target,
+} from 'lucide-react';
+import type { Category } from '@/core/types/category';
 import type { SubView } from '@/core/types/common';
 import type { TransactionWithDetails } from '@/core/types/transaction';
+import type { Wallet } from '@/core/types/wallet';
 import { BackupPanel } from '@/features/backup/components/BackupPanel';
+import { StatementImportModal } from '@/features/ocr/components/StatementImportModal';
 import { SecurityPanel } from '@/features/security/components/SecurityPanel';
 import { ScopeToggle } from '@/shared/components/layout/ScopeToggle';
 import { Button } from '@/shared/components/ui/Button';
@@ -15,6 +27,8 @@ import { exportReportPdf } from './services/exportPdf';
 
 interface ReportsPageProps {
   transactions: TransactionWithDetails[];
+  wallets: Wallet[];
+  categories: Category[];
   onNavigateSubView: (subView: Exclude<SubView, null>) => void;
   onRestored: () => void;
   onLockNow: () => void;
@@ -22,12 +36,15 @@ interface ReportsPageProps {
 
 export function ReportsPage({
   transactions,
+  wallets,
+  categories,
   onNavigateSubView,
   onRestored,
   onLockNow,
 }: ReportsPageProps) {
   const { scopeFilter } = useScope();
   const { showToast } = useToast();
+  const [importOpen, setImportOpen] = useState(false);
 
   const handleExportCsv = () => {
     exportTransactionsCsv(transactions);
@@ -92,6 +109,19 @@ export function ReportsPage({
 
       <Card className="flex flex-col gap-2.5">
         <div>
+          <h3 className="text-sm font-bold text-kasflow-navy">Impor & Otomatisasi</h3>
+          <p className="mt-0.5 text-xs text-kasflow-muted">
+            Impor mutasi bank manual dari file E-Statement CSV tanpa kredensial login bank.
+          </p>
+        </div>
+        <Button type="button" variant="secondary" fullWidth onClick={() => setImportOpen(true)}>
+          <FileUp size={16} />
+          <span>Impor E-Statement (CSV)</span>
+        </Button>
+      </Card>
+
+      <Card className="flex flex-col gap-2.5">
+        <div>
           <h3 className="text-sm font-bold text-kasflow-navy">Ekspor Laporan</h3>
           <p className="mt-0.5 text-xs text-kasflow-muted">
             Unduh mutasi transaksi terfilter ke format CSV, Excel, atau PDF siap cetak.
@@ -115,6 +145,14 @@ export function ReportsPage({
       </Card>
 
       <BackupPanel onRestored={onRestored} />
+
+      <StatementImportModal
+        open={importOpen}
+        wallets={wallets}
+        categories={categories}
+        onClose={() => setImportOpen(false)}
+        onImported={onRestored}
+      />
     </div>
   );
 }
