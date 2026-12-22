@@ -257,12 +257,16 @@ function KasFlowRoot() {
           onEditTransaction={handleEditTransaction}
         />
       ) : (
-        <ReportsPage
+               
+      <ReportsPage
           transactions={txHook.transactions}
+          wallets={walletsHook.allWallets}
+          categories={txHook.categories}
           onNavigateSubView={(sv) => setActiveSubView(sv)}
           onRestored={() => void refreshAll()}
           onLockNow={() => setLocked(true)}
         />
+
       )}
 
       <QuickAddModal
